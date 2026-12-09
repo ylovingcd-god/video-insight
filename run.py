@@ -6,16 +6,45 @@ import asyncio
 import logging
 from logging.handlers import RotatingFileHandler
 import shutil
+import socket
 import sys
+from threading import Thread
+import webbrowser
 
 import uvicorn
 
 import config
 
 
+def _open_browser(url: str) -> None:
+    try:
+        if webbrowser.open_new_tab(url):
+            return
+    except (OSError, webbrowser.Error):
+        pass
+    print(f'Could not open the default browser. Open {url} manually.', flush=True)
+
+
+class LocalServer(uvicorn.Server):
+    def __init__(self, server_config: uvicorn.Config, *, open_browser: bool):
+        super().__init__(server_config)
+        self.open_browser = open_browser
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        if not self.started or self.should_exit:
+            return
+        port = self.servers[0].sockets[0].getsockname()[1]
+        url = f'http://127.0.0.1:{port}/'
+        print(f'Open {url} in your browser. Press Ctrl+C to stop.', flush=True)
+        if self.open_browser:
+            Thread(target=_open_browser, args=(url,), daemon=True).start()
+
+
 def main():
     parser = argparse.ArgumentParser(description='Video Insight local server')
     parser.add_argument('--port', type=int, default=8000)
+    parser.add_argument('--open-browser', action='store_true', help='Open the workbench in the default browser')
     args = parser.parse_args()
     for tool in ('ffmpeg', 'ffprobe'):
         if not shutil.which(tool):
@@ -30,10 +59,9 @@ def main():
     handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
     server_config = uvicorn.Config('main:app', host='127.0.0.1', port=args.port,
                                    loop='asyncio', log_level='info')
-    server = uvicorn.Server(server_config)
+    server = LocalServer(server_config, open_browser=args.open_browser)
     for name in ('uvicorn', 'uvicorn.access', 'main', 'whisper_component'):
         logging.getLogger(name).addHandler(handler)
-    print(f'Open http://127.0.0.1:{args.port} in your browser. Press Ctrl+C to stop.', flush=True)
     # Explicit Proactor loop is needed for asyncio's ffmpeg subprocesses on Windows.
     if sys.platform == 'win32':
         loop = asyncio.ProactorEventLoop()

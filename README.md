@@ -19,6 +19,8 @@ python -m venv .venv
 start.bat
 ```
 
+双击 `start.bat` 也可以启动。服务就绪后会用默认浏览器打开工作台。指定 `start.bat --port 8001` 时，浏览器会打开 8001 端口。
+
 ### macOS 和 Linux
 
 ```bash
