@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f3ed">
+  <script>
+    try {
+      if (localStorage.getItem('vtomd.ui-theme') === 'dark') {
+        document.documentElement.dataset.theme = 'dark';
+        document.querySelector('meta[name="theme-color"]').content = '#171a21';
+      }
+    } catch { /* A fresh page can also read the saved theme from the local service. */ }
+  </script>
+  <title>Video Insight · 视频工作台</title>
+  <link rel="stylesheet" href="/static/styles.css?v=whisper-component">
+  <script src="/static/app.js?v=whisper-component" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#stage">跳到视频</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i class="icon icon-play"></i></span>
+      <span class="brand-name">Video Insight</span>
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span class="brand-caption">视频工作台</span>
+    </div>
+    <nav class="top-actions" aria-label="工作台">
+      <button class="button button-quiet narrow-only" id="open-library" type="button" aria-controls="library-panel" aria-expanded="false">视频库</button>
+      <button class="button button-quiet mobile-only" id="open-chat" type="button" aria-controls="chat-panel">问答</button>
+      <button class="button button-outline theme-toggle" id="theme-toggle" type="button" aria-label="切换到深色模式" title="切换到深色模式"><span class="icon icon-theme" aria-hidden="true"></span><span id="theme-label" aria-hidden="true">深色</span></button>
+      <button class="button button-outline" id="open-settings" type="button"><span class="icon icon-settings" aria-hidden="true"></span>设置</button>
+    </nav>
+  </header>
+
+  <div class="workspace" id="workspace">
+    <button class="drawer-scrim" id="library-scrim" type="button" aria-label="关闭视频库" hidden></button>
+    <aside class="library" id="library-panel" aria-labelledby="library-title">
+      <div class="library-head">
+        <div class="panel-heading">
+          <h2 id="library-title">视频库</h2>
+          <span class="count" id="library-count" aria-label="视频数">0</span>
+          <button class="button button-icon narrow-only push-end" id="close-library" type="button" aria-label="关闭视频库"><span class="icon icon-close" aria-hidden="true"></span></button>
+        </div>
+        <button class="upload-zone" id="drop-zone" type="button">
+          <span class="upload-icon" aria-hidden="true"><i class="icon icon-upload"></i></span>
+          <span><strong>上传本地视频</strong><small>选择文件或拖到这里</small></span>
+        </button>
+        <input id="video-file" type="file" accept="video/*,.mp4,.mov,.mkv,.avi,.webm,.m4v,.ts,.m2ts,.flv,.wmv,.mpg,.mpeg,.3gp,.ogv,.vob,.mts,.rmvb" multiple hidden>
+        <div class="upload-feedback" id="upload-feedback" hidden>
+          <p id="upload-label" role="status"></p>
+          <progress id="upload-progress" max="100" aria-label="上传进度"></progress>
+        </div>
+        <label class="search-box" for="library-search"><span class="icon icon-search" aria-hidden="true"></span><span class="sr-only">搜索视频</span><input id="library-search" type="search" placeholder="搜索视频" autocomplete="off"></label>
+        <div class="inline-note" id="library-notice" hidden><p id="library-notice-text" role="status"></p><button class="button button-link" id="retry-library" type="button">重试</button></div>
+      </div>
+      <div class="library-scroll" id="library-scroll">
+        <ul class="video-list" id="video-list" aria-label="本地视频"></ul>
+        <p class="rail-empty" id="library-empty" role="status">正在读取视频库…</p>
+      </div>
+    </aside>
+
+    <main class="stage-column" id="stage" tabindex="-1" aria-label="视频与档案">
+      <div class="stage-content">
+        <section class="stage-empty" id="stage-empty" aria-labelledby="empty-title">
+          <span class="empty-mark" aria-hidden="true"><i class="icon icon-play"></i></span>
+          <h1 id="empty-title">打开一个视频</h1>
+          <p id="empty-text">从视频库选择，或导入本地视频开始解析。</p>
+          <button class="button button-primary" id="empty-upload" type="button"><span class="icon icon-upload" aria-hidden="true"></span>上传本地视频</button>
+        </section>
+
+        <div id="video-workspace" hidden>
+          <div class="video-heading">
+            <div class="video-title-block">
+              <h1 id="video-title" tabindex="-1"></h1>
+              <div class="video-meta"><span class="status-badge" id="archive-status"></span><span class="video-specs" id="video-specs"></span></div>
+            </div>
+            <div class="video-actions">
+              <button class="button button-outline" id="reindex-video" type="button"><span class="icon icon-refresh" aria-hidden="true"></span>重新解析</button>
+              <button class="button button-icon button-danger" id="delete-video" type="button" aria-label="删除视频" title="删除视频"><span class="icon icon-delete" aria-hidden="true"></span></button>
+            </div>
+          </div>
+
+          <div class="player-card" id="player-card" aria-label="播放器">
+            <div class="media-viewport" id="media-viewport" tabindex="0" aria-label="视频画面" aria-describedby="player-shortcuts">
+              <span class="sr-only" id="player-shortcuts">空格播放或暂停，左右方向键跳转五秒，M 静音，F 全屏。</span>
+              <video id="video-player" preload="metadata" playsinline aria-label="视频画面"></video>
+              <button class="play-overlay" id="play-overlay" type="button" aria-label="播放视频" hidden><span class="icon icon-play" aria-hidden="true"></span></button>
+              <div class="playback-overlay" id="playback-overlay" hidden>
+                <div class="playback-message">
+                  <span class="spinner" id="playback-spinner" aria-hidden="true" hidden></span>
+                  <div><strong id="playback-title" role="status"></strong><p id="playback-message"></p></div>
+                  <button class="button playback-retry" id="retry-playback" type="button" hidden>重试播放</button>
+                </div>
+              </div>
+            </div>
+            <div class="player-controls">
+              <button class="button button-icon" id="play-toggle" type="button" aria-label="播放" title="播放（空格）" disabled><span class="icon icon-play" aria-hidden="true"></span></button>
+              <button class="button button-icon" id="mute-toggle" type="button" aria-label="静音" title="静音（M）" aria-pressed="false" disabled><span class="icon icon-volume" aria-hidden="true"></span></button>
+              <input class="volume-range" id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量" disabled>
+              <div class="playback-clock" aria-label="视频时间"><time id="current-time">00:00</time><span aria-hidden="true">/</span><time id="total-time">--:--</time></div>
+              <div class="control-spacer"></div>
+              <select id="playback-rate" class="rate-select" aria-label="播放速度" title="播放速度" disabled>
+                <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+              </select>
+              <button class="button button-icon" id="fullscreen" type="button" aria-label="全屏" title="全屏（F）" disabled><span class="icon icon-fullscreen" aria-hidden="true"></span></button>
+            </div>
+          </div>
+          <section class="timeline" aria-label="视频时间轴">
+            <input id="timeline-scrubber" class="timeline-scrubber" type="range" min="0" max="0" step="any" value="0" aria-label="视频进度" aria-valuetext="00:00" disabled>
+            <div class="timeline-strip" id="timeline-segments" aria-hidden="true"></div>
+            <div class="timeline-labels" aria-hidden="true"><span>00:00</span><span id="timeline-mid">时间轴</span><span id="timeline-end">--:--</span></div>
+          </section>
+
+          <section class="active-segment" id="active-segment" aria-labelledby="active-segment-title">
+            <div class="active-head">
+              <div class="active-heading"><span class="active-indicator" aria-hidden="true"></span><h2 id="active-segment-title">当前片段</h2><span class="segment-time" id="active-segment-time"></span></div>
+              <button class="button button-accent-quiet" id="ask-segment" type="button" disabled>问这一段 <span aria-hidden="true">↗</span></button>
+            </div>
+            <div class="active-body markdown" id="active-explanation"></div>
+            <div class="active-source" id="active-source" hidden></div>
+          </section>
+
+          <div class="archive-notice" id="archive-notice" hidden>
+            <p id="archive-notice-text" role="status"></p>
+            <progress id="archive-progress" max="100" aria-label="解析进度" hidden></progress>
+            <button class="button button-link" id="retry-archive" type="button" hidden>刷新档案</button>
+          </div>
+
+          <section class="archive" aria-label="视频档案">
+            <div class="archive-header">
+              <div class="archive-tabs" id="archive-tabs" role="tablist" aria-label="档案视图">
+                <button type="button" id="tab-segments" role="tab" aria-controls="panel-segments" aria-selected="true" data-tab="segments">视频片段 <span class="tab-count" id="segment-count"></span></button>
+                <button type="button" id="tab-overview" role="tab" aria-controls="panel-overview" aria-selected="false" tabindex="-1" data-tab="overview">全片概览</button>
+                <button type="button" id="tab-transcript" role="tab" aria-controls="panel-transcript" aria-selected="false" tabindex="-1" data-tab="transcript">语音转写</button>
+              </div>
+              <button class="button button-link locate-current" id="locate-segment" type="button" hidden>定位当前片段</button>
+            </div>
+            <div class="archive-pane" id="panel-segments" role="tabpanel" aria-labelledby="tab-segments" tabindex="0"><div id="segment-list"></div></div>
+            <div class="archive-pane prose-pane" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0" hidden></div>
+            <div class="archive-pane" id="panel-transcript" role="tabpanel" aria-labelledby="tab-transcript" tabindex="0" hidden></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <aside class="chat" id="chat-panel" aria-labelledby="chat-title">
+      <div class="chat-head">
+        <div class="panel-heading"><span class="chat-icon" aria-hidden="true"><i class="icon icon-chat"></i></span><h2 id="chat-title" tabindex="-1">视频问答</h2></div>
+        <div class="branch-tools">
+          <label class="branch-picker"><span class="sr-only">会话分支</span><span class="icon icon-branch" aria-hidden="true"></span><select id="branch-select" disabled><option value="main">主会话</option></select></label>
+          <button class="button button-icon branch-archive" id="archive-branch" type="button" aria-label="归档当前分支" title="归档当前分支" disabled><span class="icon icon-archive" aria-hidden="true"></span></button>
+          <button class="button button-outline" id="new-branch" type="button" disabled><span aria-hidden="true">＋</span>新会话</button>
+        </div>
+      </div>
+      <div class="chat-notice" id="chat-notice" hidden><p id="chat-notice-text" role="status"></p><button class="button button-link" id="retry-history" type="button" hidden>刷新会话</button></div>
+      <div class="chat-history" id="chat-history" aria-label="当前会话历史" tabindex="0">
+        <div class="chat-empty" id="chat-empty">
+          <p class="chat-empty-title" id="chat-empty-title">先打开一个视频</p>
+          <p class="chat-empty-text" id="chat-empty-text">视频解析完成后，就可以在这里提问。</p>
+          <div class="chat-suggestions" id="chat-suggestions" hidden></div>
+        </div>
+        <div class="chat-messages" id="chat-messages"></div>
+      </div>
+      <form class="composer" id="chat-form">
+        <div class="edit-question-banner" id="edit-question-banner" hidden><span>正在编辑上一轮问题</span><button class="button button-link" id="cancel-question-edit" type="button">取消编辑</button></div>
+        <div class="attachments" id="attachments" hidden><span class="attached-time"><span id="attached-time-label"></span><button class="button button-icon" id="clear-time" type="button" aria-label="移除时间附件"><span class="icon icon-close" aria-hidden="true"></span></button></span></div>
+        <label class="sr-only" for="question">关于视频的问题</label>
+        <textarea id="question" placeholder="问一个关于这个视频的问题…" rows="3" maxlength="8000" disabled></textarea>
+        <div class="composer-actions">
+          <button class="button button-icon composer-time" id="attach-time" type="button" aria-label="附上当前播放时间" title="附上当前播放时间" disabled><span class="icon icon-clock" aria-hidden="true"></span></button>
+          <button class="button button-icon composer-time" id="attach-range" type="button" aria-label="选择时间段" title="选择时间段" aria-expanded="false" aria-controls="range-editor" disabled><span class="icon icon-range" aria-hidden="true"></span></button>
+          <select id="chat-mode" aria-label="问答范围" title="问答范围" disabled><option value="auto">自动</option><option value="full">全片</option><option value="retrieve">相关片段</option></select>
+          <button class="button button-outline composer-submit" id="stop-answer" type="button" hidden><span class="icon icon-stop" aria-hidden="true"></span>停止</button>
+          <button class="button button-primary composer-submit" id="send-question" type="submit" disabled><span id="send-question-label">发送</span> <span aria-hidden="true">↑</span></button>
+        </div>
+        <fieldset class="range-editor" id="range-editor" aria-label="选择提问时间段" hidden>
+          <p class="field-note">输入 mm:ss 或 hh:mm:ss，也可以拖动视频进度条取时。</p>
+          <div class="range-editor-grid">
+            <label for="range-start">起点</label><input id="range-start" type="text" placeholder="00:00" maxlength="18" autocomplete="off" spellcheck="false"><button class="button button-link" id="range-start-current" type="button" aria-label="用当前播放位置设为起点">取当前</button>
+            <label for="range-end">终点</label><input id="range-end" type="text" placeholder="00:00" maxlength="18" autocomplete="off" spellcheck="false"><button class="button button-link" id="range-end-current" type="button" aria-label="用当前播放位置设为终点">取当前</button>
+          </div>
+          <div class="range-editor-actions"><p class="field-note" id="range-error" data-error="true" role="status"></p><button class="button button-link" id="cancel-range" type="button">取消</button><button class="button button-primary" id="apply-range" type="button">附上时间段</button></div>
+        </fieldset>
+      </form>
+    </aside>
+  </div>
+
+  <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form" autocomplete="off">
+      <header class="settings-head">
+        <div><h2 id="settings-title">设置</h2><p>分别配置片段解析、概览、问答和语音转写。</p></div>
+        <button class="button button-icon" id="close-settings" type="button" aria-label="关闭设置" autofocus><span class="icon icon-close" aria-hidden="true"></span></button>
+      </header>
+      <div class="settings-content">
+        <section class="settings-section settings-archives" aria-labelledby="chat-archives-title">
+          <div class="settings-archives-head"><h3 id="chat-archives-title">归档的会话分支</h3><button class="button button-link" id="refresh-chat-archives" type="button" hidden>重新读取</button></div>
+          <p class="field-note" id="chat-archives-status" role="status"></p>
+          <ul class="chat-archives-list" id="chat-archives-list" aria-label="归档分支"></ul>
+          <div class="archive-confirm" id="chat-archive-confirm" role="group" aria-labelledby="chat-archive-confirm-text" hidden>
+            <p id="chat-archive-confirm-text"></p>
+            <div class="archive-row-actions"><button class="button button-outline" id="cancel-archive-delete" type="button">取消删除</button><button class="button button-outline button-danger" id="confirm-archive-delete" type="button">确认删除分支</button></div>
+          </div>
+        </section>
+        <div class="settings-load" id="settings-load"><p id="settings-load-text" role="status">正在读取设置…</p><button class="button button-link" id="retry-settings" type="button" hidden>重试</button></div>
+        <fieldset class="settings-fields" id="settings-fields" disabled hidden>
+          <div class="model-grid" id="model-grid"></div>
+          <section class="settings-section" aria-labelledby="answer-settings-title">
+            <h3 id="answer-settings-title">问答输出</h3>
+            <div class="settings-grid two">
+              <label><span>单次回答上限（tokens）</span><input id="settings-chat-max-tokens" type="number" min="256" max="128000" step="1" required><small>默认 8192，实际可生成的长度取决于模型和服务商。</small></label>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="asr-settings-title">
+            <h3 id="asr-settings-title">语音转写</h3>
+            <div class="settings-grid two">
+              <label><span>转写方式</span><select id="settings-asr-backend"><option value="off">关闭转写</option><option value="whisper-local">本地 Whisper 3</option><option value="cloud">云端 API</option></select></label>
+              <label><span>语音语言</span><input type="text" id="settings-asr-language" placeholder="自动识别，可填 zh 或 en" spellcheck="false"></label>
+            </div>
+            <div id="settings-asr-card"></div>
+            <section class="whisper-card" aria-labelledby="whisper-title">
+              <div class="whisper-heading"><h4 id="whisper-title">Whisper large-v3-turbo</h4><span class="whisper-size" id="whisper-size"></span></div>
+              <p class="field-note" id="whisper-note">可选组件。安装后可在本机转写视频语音。</p>
+              <p class="field-note" id="whisper-runtime" hidden></p>
+              <progress id="whisper-progress" aria-label="Whisper 下载进度" hidden></progress>
+              <p class="field-note" id="whisper-status" role="status">正在检查安装状态…</p>
+              <div class="whisper-actions">
+                <button class="button button-outline" id="whisper-download" type="button" hidden>下载 Whisper</button>
+                <button class="button button-outline" id="whisper-cancel" type="button" hidden>取消下载</button>
+                <button class="button button-outline" id="whisper-use" type="button" hidden>选择本地 Whisper</button>
+                <button class="button button-link" id="whisper-refresh" type="button" hidden>重新检查</button>
+              </div>
+            </section>
+          </section>
+          <section class="settings-section" aria-labelledby="sampling-title">
+            <h3 id="sampling-title">抽帧与并发</h3>
+            <div class="settings-grid sampling-settings">
+              <label><span>片段解析并发</span><input id="settings-concurrency" type="number" min="1" step="1" required></label>
+              <label><span>抽帧间隔（秒）</span><input id="settings-frame-interval" type="number" min="0.1" max="3600" step="any" required></label>
+              <label><span>每个间隔的帧数</span><input id="settings-frames-count" type="number" min="1" max="100" step="1" required></label>
+              <label><span>图片最大边（像素）</span><input id="settings-image-side" type="number" min="1" step="1" required></label>
+              <label><span>图片压缩等级</span><input id="settings-image-quality" type="number" min="1" max="31" step="1" required><small>数字越小，画质越高</small></label>
+            </div>
+            <p class="field-note" id="sampling-note"></p>
+          </section>
+        </fieldset>
+      </div>
+      <footer class="settings-footer">
+        <p id="settings-message" role="status"></p>
+        <button class="button button-outline" id="cancel-settings" type="button">取消</button>
+        <button class="button button-primary" id="save-settings" type="submit" disabled>保存设置</button>
+      </footer>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
