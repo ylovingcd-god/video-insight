@@ -4,6 +4,10 @@
 
 仓库提供源码和启动说明。应用运行时会在本机创建数据目录，语音转写权重可在设置里按需下载。
 
+## 演示视频
+
+https://github.com/user-attachments/assets/f77a0596-e92e-42f4-8423-d0b48cfff0d7
+
 ## 启动
 
 安装 Python 3.10 或更高版本，并把 `ffmpeg` 和 `ffprobe` 加入 `PATH`。建议在仓库目录创建虚拟环境。
