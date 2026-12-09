@@ -296,6 +296,23 @@ def overview_prompt(title: str, duration: float, segs: list[dict]) -> str:
     )
 
 
+def overview_messages(title: str, duration: float, segments: list[dict], settings: dict) -> tuple[list[dict], int]:
+    limit = config.token_limit(settings, "summary", "input")
+    count = len(segments)
+    while True:
+        if count == len(segments):
+            sample = segments
+        elif count == 1:
+            sample = [segments[len(segments) // 2]]
+        else:
+            sample = [segments[round(i * (len(segments) - 1) / (count - 1))] for i in range(count)]
+        messages = [{"role": "system", "content": OVERVIEW_SYSTEM},
+                    {"role": "user", "content": overview_prompt(title, duration, sample)}]
+        if count <= 1 or llm.estimate_input_tokens(messages, settings) <= limit:
+            return messages, count
+        count = max(1, count // 2)
+
+
 def parse_seg(text: str) -> dict:
     out = {"visual": "", "screen_text": "", "gist": "", "explanation": ""}
     for raw in (text or "").splitlines():
@@ -439,7 +456,7 @@ async def run(vid: str, src: Path, title: str, *, output_dir: Path | None = None
                     text = await llm.chat(
                         [{"role": "system", "content": SEG_SYSTEM}, {"role": "user", "content": content}],
                         model=vision["model"], role="vision", settings=s,
-                        temperature=0.2, max_tokens=700, timeout=240,
+                        temperature=0.2, timeout=240,
                     )
                 except llm.LLMError as e:
                     vision_errors.append(str(e))
@@ -467,7 +484,7 @@ async def run(vid: str, src: Path, title: str, *, output_dir: Path | None = None
             raise IngestError(f"所有片段的视觉解析失败：{vision_errors[0][:300]}")
         warnings = []
         if vision_errors:
-            warnings.append(f"{len(vision_errors)}/{n} 段视觉解析失败")
+            warnings.append(f"{len(vision_errors)}/{n} 段视觉解析失败（{vision_errors[0][:300]}）")
         if local_warning:
             warnings.append(f"本地语音转写失败（{local_warning}）")
         elif info["has_audio"] and backend == "cloud" and not asr["model"]:
@@ -479,17 +496,15 @@ async def run(vid: str, src: Path, title: str, *, output_dir: Path | None = None
 
         # 全片概览
         store.update_meta(vid, progress=88, stage="生成全片概览")
-        sample = segments if len(segments) <= 60 else [segments[round(i * (len(segments) - 1) / 59)] for i in range(60)]
         overview, outline, entities, followups = "", [], [], []
         try:
-            ov_text = await llm.chat(
-                [{"role": "system", "content": OVERVIEW_SYSTEM},
-                 {"role": "user", "content": overview_prompt(title, duration, sample)}],
-                role="summary", settings=s, temperature=0.3, max_tokens=1200, timeout=300,
-            )
+            messages, used = overview_messages(title, duration, segments, s)
+            ov_text = await llm.chat(messages, role="summary", settings=s, temperature=0.3, timeout=300)
             overview, outline, entities, followups = parse_overview(ov_text)
-        except llm.LLMError:
-            warnings.append("全片概览生成失败")
+            if used < len(segments):
+                warnings.append(f"受概览输入上限限制，全片概览均匀选取了 {used}/{len(segments)} 段")
+        except llm.LLMError as exc:
+            warnings.append(f"全片概览生成失败（{str(exc)[:300]}）")
         warning = "；".join(warnings)
 
         manifest = {

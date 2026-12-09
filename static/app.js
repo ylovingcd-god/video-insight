@@ -1979,8 +1979,15 @@ const roleDefinitions = {
   summary: { title: '全片概览', detail: '归纳片段并生成全片概览。', inheritance: '沿用视频问答模型' },
   asr: { title: '云端转写接口', detail: '仅在选择云端 API 时使用。' },
 };
+const tokenLimitFields = {
+  vision_input_tokens: 'settings-vision-input-tokens',
+  vision_output_tokens: 'settings-vision-output-tokens',
+  summary_input_tokens: 'settings-summary-input-tokens',
+  summary_output_tokens: 'settings-summary-output-tokens',
+  chat_input_tokens: 'settings-chat-input-tokens',
+  chat_output_tokens: 'settings-chat-output-tokens',
+};
 const settingNumbers = {
-  chat_max_tokens: ['settings-chat-max-tokens', 8192],
   chunk_concurrency: ['settings-concurrency', 3],
   frame_interval_seconds: ['settings-frame-interval', 10],
   frames_per_interval: ['settings-frames-count', 1],
@@ -2457,6 +2464,7 @@ function fillSettings(data) {
   $('settings-asr-backend').value = data.asr_backend || 'off';
   $('settings-asr-language').value = data.asr_language || '';
   for (const [name, [id, fallback]] of Object.entries(settingNumbers)) $(id).value = data[name] ?? fallback;
+  for (const [name, id] of Object.entries(tokenLimitFields)) $(id).value = data[name] ?? '';
   for (const [role, info] of settings.roles) {
     const profile = data.models?.[role] || {};
     clearModelResults(info);
@@ -2511,6 +2519,16 @@ async function saveSettings(event) {
   }
   const payload = { models: {}, asr_backend: backend, asr_language: $('settings-asr-language').value.trim() };
   for (const [name, [id]] of Object.entries(settingNumbers)) payload[name] = Number($(id).value);
+  for (const [name, id] of Object.entries(tokenLimitFields)) {
+    const input = $(id);
+    if (!input.reportValidity()) return;
+    const value = input.value === '' ? null : Number(input.value);
+    if (value !== null && (!Number.isInteger(value) || value < 1 || value > 1_000_000_000)) {
+      setSettingsMessage('Token 上限须为 1 到 1,000,000,000 之间的整数，或留空。', true);
+      return;
+    }
+    payload[name] = value;
+  }
   for (const [role, info] of settings.roles) {
     if (role === 'asr' && backend !== 'cloud') continue;
     if (info.inherit?.checked) { payload.models[role] = { inherit: true }; continue; }

@@ -14,11 +14,17 @@ BASE_DIR = Path(__file__).resolve().parent
 _data_path = Path(os.environ.get("VTOMD_DATA_DIR") or BASE_DIR / "data").expanduser()
 DATA_DIR = (_data_path if _data_path.is_absolute() else BASE_DIR / _data_path).resolve()
 SETTINGS_PATH = DATA_DIR / "settings.json"
+TOKEN_DEFAULTS = {"input": 1_000_000, "output": 128_000}
+TOKEN_SETTING_MAX = 1_000_000_000
+_TOKEN_SETTINGS = {
+    f"{role}_{direction}_tokens": None
+    for role in ("vision", "summary", "chat") for direction in TOKEN_DEFAULTS
+}
 _CORE_DEFAULTS = {
     "frame_interval_seconds": 10.0,
     "frames_per_interval": 1,
     "max_total_frames": 360,  # Legacy setting, ignored by the sampling pipeline.
-    "chat_max_tokens": 8192,
+    **_TOKEN_SETTINGS,
     "chunk_concurrency": 3,
     "image_max_side": 1024,
     "image_quality": 3,
@@ -40,6 +46,7 @@ _ENV_NAMES = {
     "api_key": ("VTOMD_API_KEY", "OPENAI_API_KEY"),
     **{name: ("VTOMD_" + name.upper(), name.upper())
        for name in DEFAULTS if name not in ("base_url", "api_key")},
+    "chat_max_tokens": ("VTOMD_CHAT_MAX_TOKENS", "CHAT_MAX_TOKENS"),
 }
 ROLES = ("vision", "summary", "chat", "asr")
 CHAT_PROTOCOLS = ("chat-completions", "responses", "anthropic-messages")
@@ -114,21 +121,50 @@ def _key(value: str) -> str:
     return value
 
 
+def _token_setting(value) -> int | None:
+    if value is None or isinstance(value, str) and not value.strip():
+        return None
+    if type(value) is int:
+        number = value
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,10}", value.strip()):
+        number = int(value.strip())
+    else:
+        raise ValueError()
+    if not 1 <= number <= TOKEN_SETTING_MAX:
+        raise ValueError()
+    return number
+
+
+def token_limit(settings: dict, role: str, direction: str) -> int:
+    """Resolve a role's budget independently of model-profile inheritance."""
+    field = f"{role}_{direction}_tokens"
+    value = settings.get(field)
+    if field == "chat_output_tokens" and field not in settings:
+        value = settings.get("chat_max_tokens")
+        if value in (8192, "8192"):
+            value = None
+    return _token_setting(value) or TOKEN_DEFAULTS[direction]
+
+
 def _normalize(values: dict, *, strict: bool = False) -> dict:
     result = {}
+    if "chat_output_tokens" not in values and "chat_max_tokens" in values:
+        values = {**values, "chat_output_tokens": values["chat_max_tokens"]}
+        if values["chat_output_tokens"] in (8192, "8192"):
+            values["chat_output_tokens"] = None
     for name, default in DEFAULTS.items():
         if name not in values:
             continue
         value = values[name]
         try:
-            if isinstance(default, int):
+            if name in _TOKEN_SETTINGS:
+                result[name] = _token_setting(value)
+            elif isinstance(default, int):
                 if isinstance(value, bool) or isinstance(value, float) and not value.is_integer():
                     raise ValueError()
                 number = int(value)
                 if (number < 1 or name == "image_quality" and number > 31
                         or name == "frames_per_interval" and number > 100):
-                    raise ValueError()
-                if name == "chat_max_tokens" and not 256 <= number <= 128_000:
                     raise ValueError()
                 result[name] = number
             elif isinstance(default, float):

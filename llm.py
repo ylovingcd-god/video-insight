@@ -17,9 +17,18 @@ class LLMError(RuntimeError):
     pass
 
 
+class InputLimitError(LLMError):
+    def __init__(self, role: str, actual: int, limit: int):
+        label = _ROLE_NAMES[role]
+        advice = {"vision": "减少每段抽帧数或调小图片尺寸",
+                  "summary": "调高概览输入上限或换用更长上下文的模型",
+                  "chat": "缩小问答范围或选用相关片段"}[role]
+        super().__init__(f"{label}输入估算约 {actual:,} tokens，超过设置中的 {limit:,}。可{advice}。")
+
+
 class OutputLimitError(LLMError):
     def __init__(self):
-        super().__init__('回答达到模型输出长度上限，内容未生成完整')
+        super().__init__('生成达到模型输出长度上限，内容未生成完整。可在设置的模型 Token 上限中调整输出额度。')
 
 
 class ModelListError(LLMError):
@@ -230,6 +239,36 @@ def _mapped_messages(messages: list[dict], protocol: str) -> tuple[list[dict], s
     return turns, '\n\n'.join(system)
 
 
+def estimate_text_tokens(text: str) -> int:
+    # UTF-8 byte count is a conservative estimate across supported tokenizers.
+    return len(text.encode('utf-8', errors='replace'))
+
+
+def estimate_input_tokens(messages: list[dict], settings: dict) -> int:
+    side = settings.get('image_max_side', config.DEFAULTS['image_max_side'])
+    image_tokens = max(2048, ((side + 511) // 512) ** 2 * 512)
+    total = 16
+    for message in messages:
+        total += 12
+        for part in _parts(message['content']):
+            if part.get('type') == 'text':
+                text = part.get('text')
+                if not isinstance(text, str):
+                    raise LLMError(_BAD_INPUT)
+                total += estimate_text_tokens(text)
+            elif part.get('type') == 'image_url':
+                # Estimate the visual input, not the Base64 transport string.
+                total += image_tokens
+    return total
+
+
+def check_input_budget(messages: list[dict], settings: dict, role: str) -> None:
+    limit = config.token_limit(settings, role, 'input')
+    actual = estimate_input_tokens(messages, settings)
+    if actual > limit:
+        raise InputLimitError(role, actual, limit)
+
+
 def _payload(target: dict, messages: list[dict], *, temperature: float | None,
              max_tokens: int, stream: bool) -> dict:
     protocol = target['protocol']
@@ -283,7 +322,7 @@ def _stop_reason(protocol: str, reason) -> None:
     if reason in ('length', 'max_tokens'):
         raise OutputLimitError()
     if reason == 'model_context_window_exceeded':
-        raise LLMError('上下文达到模型上限，可缩小问答范围或开启新会话')
+        raise LLMError('输入超过服务商的上下文容量。请核对模型 Token 上限，并缩小请求范围。')
     if reason in ('content_filter', 'refusal'):
         raise LLMError(_FILTERED)
     normal = ('stop', 'eos', 'eos_token') if protocol == 'chat-completions' else ('end_turn', 'stop_sequence')
@@ -345,8 +384,11 @@ def _error(exc: Exception) -> LLMError:
     # Replies, headers and raw HTTP exception text may contain credentials.
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
-        hints = {401: '请检查 API Key', 403: '请检查 API Key 和模型权限',
-                 404: '请检查模型接口地址、协议和模型名', 429: '请求过多，请稍后重试'}
+        hints = {400: '请核对模型、协议与服务商允许的输入和输出 Token 上限',
+                 401: '请检查 API Key', 403: '请检查 API Key 和模型权限',
+                 404: '请检查模型接口地址、协议和模型名', 413: '请减少抽帧、图片大小或上下文',
+                 422: '请核对模型、协议与服务商允许的输入和输出 Token 上限',
+                 429: '请求过多，请稍后重试'}
         hint = hints.get(status, '请检查上游服务和模型设置')
         return LLMError(f'模型接口返回 HTTP {status}，{hint}')
     if isinstance(exc, httpx.TimeoutException):
@@ -358,9 +400,12 @@ def _error(exc: Exception) -> LLMError:
 
 async def chat(messages: list[dict], *, model: str | None = None, role: str = 'vision',
                settings: dict | None = None, temperature: float | None = 0.3,
-               max_tokens: int = 3000, timeout: float = 240) -> str:
+               max_tokens: int | None = None, timeout: float = 240) -> str:
+    settings = config.load() if settings is None else settings
     target = _chat_connection(settings, role, model)
-    body = _payload(target, messages, temperature=temperature, max_tokens=max_tokens, stream=False)
+    check_input_budget(messages, settings, role)
+    output = config.token_limit(settings, role, 'output') if max_tokens is None else max_tokens
+    body = _payload(target, messages, temperature=temperature, max_tokens=output, stream=False)
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=30), follow_redirects=False) as client:
             response = await client.post(_request_url(target), headers=_headers(target), json=body)
@@ -422,10 +467,13 @@ def _stream_piece(protocol: str, event: str, payload: dict, has_text: bool) -> t
 
 async def chat_stream(messages: list[dict], *, model: str | None = None, role: str = 'chat',
                       settings: dict | None = None, temperature: float | None = 0.3,
-                      max_tokens: int = 3000, timeout: float = 240):
+                      max_tokens: int | None = None, timeout: float = 240):
+    settings = config.load() if settings is None else settings
     target = _chat_connection(settings, role, model)
+    check_input_budget(messages, settings, role)
     protocol = target['protocol']
-    body = _payload(target, messages, temperature=temperature, max_tokens=max_tokens, stream=True)
+    output = config.token_limit(settings, role, 'output') if max_tokens is None else max_tokens
+    body = _payload(target, messages, temperature=temperature, max_tokens=output, stream=True)
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=30), follow_redirects=False) as client:
             async with client.stream('POST', _request_url(target), headers=_headers(target, stream=True),

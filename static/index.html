@@ -13,8 +13,8 @@
     } catch { /* A fresh page can also read the saved theme from the local service. */ }
   </script>
   <title>Video Insight · 视频工作台</title>
-  <link rel="stylesheet" href="/static/styles.css?v=whisper-component">
-  <script src="/static/app.js?v=whisper-component" defer></script>
+  <link rel="stylesheet" href="/static/styles.css?v=model-token-limits">
+  <script src="/static/app.js?v=model-token-limits" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#stage">跳到视频</a>
@@ -205,10 +205,16 @@
         <div class="settings-load" id="settings-load"><p id="settings-load-text" role="status">正在读取设置…</p><button class="button button-link" id="retry-settings" type="button" hidden>重试</button></div>
         <fieldset class="settings-fields" id="settings-fields" disabled hidden>
           <div class="model-grid" id="model-grid"></div>
-          <section class="settings-section" aria-labelledby="answer-settings-title">
-            <h3 id="answer-settings-title">问答输出</h3>
+          <section class="settings-section" aria-labelledby="token-limits-title">
+            <h3 id="token-limits-title">模型 Token 上限</h3>
             <div class="settings-grid two">
-              <label><span>单次回答上限（tokens）</span><input id="settings-chat-max-tokens" type="number" min="256" max="128000" step="1" required><small>默认 8192，实际可生成的长度取决于模型和服务商。</small></label>
+              <label><span>片段解析输入</span><input id="settings-vision-input-tokens" type="number" min="1" max="1000000000" step="1" placeholder="1000000" aria-describedby="token-limits-note"></label>
+              <label><span>片段解析输出</span><input id="settings-vision-output-tokens" type="number" min="1" max="1000000000" step="1" placeholder="128000" aria-describedby="token-limits-note"></label>
+              <label><span>全片概览输入</span><input id="settings-summary-input-tokens" type="number" min="1" max="1000000000" step="1" placeholder="1000000" aria-describedby="token-limits-note"></label>
+              <label><span>全片概览输出</span><input id="settings-summary-output-tokens" type="number" min="1" max="1000000000" step="1" placeholder="128000" aria-describedby="token-limits-note"></label>
+              <label><span>视频问答输入</span><input id="settings-chat-input-tokens" type="number" min="1" max="1000000000" step="1" placeholder="1000000" aria-describedby="token-limits-note"></label>
+              <label><span>视频问答输出</span><input id="settings-chat-output-tokens" type="number" min="1" max="1000000000" step="1" placeholder="128000" aria-describedby="token-limits-note"></label>
+              <p class="field-note" id="token-limits-note">留空时使用默认行为。占位数字仅供参考。</p>
             </div>
           </section>
           <section class="settings-section" aria-labelledby="asr-settings-title">

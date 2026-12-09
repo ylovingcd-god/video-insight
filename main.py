@@ -708,6 +708,7 @@ async def api_chat(body: ChatIn, request: Request):
 
     context, infos = await asyncio.to_thread(_collect_context, video_ids, question, mode, at, time_range)
     messages: list[dict] = [{"role": "system", "content": ANSWER_SYSTEM}]
+    history_start = len(messages)
     completed = [turn for turn in stored if turn.get("status") == "completed"][-6:]
     for turn in completed:
         messages.extend([{"role": "user", "content": turn["question"]},
@@ -717,6 +718,7 @@ async def api_chat(body: ChatIn, request: Request):
             role, text = item.get("role"), item.get("content")
             if role in ("user", "assistant") and isinstance(text, str) and text.strip():
                 messages.append({"role": role, "content": text.strip()})
+    history_end = len(messages)
     focus_text = ""
     if time_range is not None:
         selected = infos[0]["time_range"]
@@ -734,6 +736,16 @@ async def api_chat(body: ChatIn, request: Request):
             {"role": "assistant", "content": fragment},
             {"role": "user", "content": "从上一条回答结束的位置续写。你的输出会紧接在原文之后，请直接补正文，保留原来的格式和编号，不要重述已经写出的内容。"},
         ])
+
+    # Keep the current question, archive and continuation together. Older turns are optional.
+    while history_end > history_start and llm.estimate_input_tokens(messages, settings) > config.token_limit(settings, "chat", "input"):
+        remove = min(2, history_end - history_start)
+        del messages[history_start:history_start + remove]
+        history_end -= remove
+    try:
+        llm.check_input_budget(messages, settings, "chat")
+    except llm.InputLimitError as exc:
+        raise HTTPException(400, str(exc)) from None
 
     turn_id, revision_branch = None, None
     if vid is not None:
@@ -785,8 +797,7 @@ async def api_chat(body: ChatIn, request: Request):
             if revision_branch is not None:
                 metadata["branch"] = revision_branch
             yield event(metadata)
-            async for piece in llm.chat_stream(messages, model=model, role="chat", settings=settings,
-                                               max_tokens=settings.get("chat_max_tokens", config.DEFAULTS["chat_max_tokens"])):
+            async for piece in llm.chat_stream(messages, model=model, role="chat", settings=settings):
                 if await request.is_disconnected():
                     return
                 state["answer"] += piece
